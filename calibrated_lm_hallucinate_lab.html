@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hallucination Lab · Calibrated Language Models Must Hallucinate</title>
+<style>
+  :root {
+    --ink: #1F2937; --muted: #6B7280; --line: #D7DCE2; --bg: #FAFAFA; --card: #FFFFFF;
+    --accent: #2F5D8A; --accent-t: #E7EEF5; --hal: #B5523B; --hal-t: #F6E6E1;
+    --ok: #3F7A55; --ok-t: #E3EEE6; --gray: #A9B1BB;
+    --serif: "Merriweather", Georgia, "Times New Roman", serif;
+    --sans: "Lato", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--sans); }
+  main { max-width: 780px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1, h2 { font-family: var(--serif); line-height: 1.25; margin: 0 0 .4em; }
+  h1 { font-size: 1.8rem; }
+  h2 { font-size: 1.3rem; }
+  p { margin: .3em 0 .8em; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin: 18px 0; }
+  .steps { margin: .4em 0 0; padding-left: 1.3em; }
+  .steps li { margin: .2em 0; }
+  label { display: block; font-weight: 700; margin-top: 14px; }
+  label output { float: right; font-family: var(--mono); color: var(--accent); }
+  .hint { display: block; font-weight: 400; color: var(--muted); font-size: .88rem; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 8px; }
+  .big { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .big .k { font-size: .85rem; color: var(--muted); }
+  .big .v { font: 700 1.9rem var(--mono); }
+  .big.acc .v { color: var(--accent); } .big.hal .v { color: var(--hal); }
+  .note { background: var(--accent-t); border-radius: 8px; padding: 10px 14px; font-size: .95rem; }
+  .status { font-weight: 700; padding: 10px 14px; border-radius: 8px; margin: 10px 0; }
+  .status.no { background: var(--hal-t); color: #8a3a28; }
+  .status.yes { background: var(--ok-t); color: #2f5f42; }
+  button { font: 700 .9rem var(--sans); color: var(--accent); background: var(--accent-t); border: 1px solid #c9d6e4;
+           border-radius: 6px; padding: 7px 12px; cursor: pointer; margin-top: 10px; }
+  svg { width: 100%; height: auto; display: block; margin-top: 8px; }
+  svg text { font-family: var(--sans); fill: var(--muted); font-size: 12px; }
+  svg text.halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; color: var(--muted); margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; background: var(--c); }
+  .legend span.ring::before { background: #fff; border: 2px solid var(--c); border-radius: 50%; width: 9px; height: 9px; }
+  .legend span.dot::before { border-radius: 50%; }
+  .legend span.outline::before { background: none; border: 2px solid var(--c); width: 9px; height: 9px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; font-weight: 700; }
+  .eq { font-family: var(--mono); background: #F3F4F6; border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; font-size: .85rem; }
+  .eqbox { background: var(--accent-t); border-radius: 8px; padding: 14px 16px; margin: 8px 0 12px; }
+  .eqline { display: flex; align-items: center; gap: 12px; font-size: 1.08rem; margin: 8px 0; }
+  .eqline > span:last-child { flex: 1; min-width: 0; }
+  .tag { font: 700 .8rem var(--sans); color: #fff; background: var(--accent); border-radius: 50%; width: 22px; height: 22px;
+         display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .frac { display: inline-flex; flex-direction: column; text-align: center; vertical-align: middle; font-size: .92rem; margin-left: 4px; }
+  .frac span:first-child { border-bottom: 1.5px solid var(--ink); padding: 0 4px 2px; }
+  .frac span:last-child { padding: 2px 4px 0; }
+  .terms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: .9rem; }
+  .terms div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .terms b { display: block; color: var(--accent); }
+  h3 { font-family: var(--serif); font-size: 1.02rem; margin: 0 0 .3em; }
+  .goal { background: var(--ok-t); border-left: 4px solid var(--ok); border-radius: 0 8px 8px 0; padding: 8px 12px; }
+  @media (max-width: 560px) { .terms { grid-template-columns: 1fr; } .eqline { font-size: .98rem; align-items: flex-start; }
+    .tag { margin-top: 2px; } .frac { display: flex; margin: 4px 0 0; font-size: .85rem; } }
+  footer { color: var(--muted); font-size: .85rem; margin-top: 24px; }
+  a { color: var(--accent); }
+  @media (max-width: 560px) { h1 { font-size: 1.45rem; } .big .v { font-size: 1.5rem; } svg text { font-size: 21px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Why must a calibrated model hallucinate?</h1>
+  <p class="muted">An interactive lab for Kalai &amp; Vempala (2024), <em>Calibrated Language Models Must Hallucinate</em>.</p>
+
+  <section class="card">
+    <h2>The idea in two equations</h2>
+    <div class="eqbox">
+      <div class="eqline"><span class="tag">1</span><span><b>monofact rate</b> = <span class="frac"><span>documents whose fact appears only once</span><span>all training documents</span></span></span></div>
+      <div class="eqline"><span class="tag">2</span><span><b>hallucination rate</b> ≥ <b>monofact rate</b> − <b>miscalibration</b></span></div>
+    </div>
+    <p><b>In plain words:</b> if a model is calibrated (miscalibration ≈ 0), it must make up facts at least as often as
+      the share of training facts it saw only once. Equation 2 is the paper's main result (Corollary 1, with two tiny terms left out).</p>
+    <div class="terms">
+      <div><b>Monofact</b> A fact that appears exactly once in the training data.</div>
+      <div><b>Calibrated</b> The model expects new facts exactly as often as they really show up in text.</div>
+      <div><b>Hallucination</b> The model states a fact that isn't true.</div>
+    </div>
+    <h3 style="margin-top:16px">What you'll do (about 2 minutes)</h3>
+    <ol class="steps">
+      <li><b>Step 1:</b> check that the hallucination rate follows the monofact rate.</li>
+      <li><b>Step 2:</b> try to build a model that beats Equation 2.</li>
+    </ol>
+  </section>
+
+  <!-- ============ STEP 1 ============ -->
+  <section class="card">
+    <h2>Step 1 · Does the hallucination rate follow the monofact rate?</h2>
+    <p class="muted">The simulated world, taken from the paper: 20,000 true facts, a few mentioned often and most rarely, plus 1,000 plausible
+      false facts for every true one. The model is the paper's calibrated model.</p>
+    <label for="n">Training documents <output id="n-out"></output>
+      <span class="hint">Each document states one fact</span>
+      <input id="n" type="range" min="2" max="5" step="0.05" value="4">
+    </label>
+    <label for="k">How repetitive facts are <output id="k-out"></output>
+      <span class="hint">Left: every fact equally common. Right: a few facts get mentioned over and over.</span>
+      <input id="k" type="range" min="0" max="2" step="0.05" value="1">
+    </label>
+
+    <div class="pair" aria-live="polite">
+      <div class="big acc"><div class="k">Monofact rate</div><div class="v" id="mono">–</div></div>
+      <div class="big hal"><div class="k">Hallucination rate</div><div class="v" id="hal">–</div></div>
+    </div>
+    <p class="note"><b>Why are they the same?</b> A calibrated model expects new facts as often as they really appear, and the
+      monofact rate tells it how often that is. But a "new" fact is almost always false, since false facts outnumber true ones 1,000 to 1.
+      So it hallucinates at the monofact rate.</p>
+
+    <svg id="hist" viewBox="0 0 520 230" role="img" aria-label="Bar chart: training documents by how many times their fact appears"></svg>
+    <p class="muted" style="font-size:.88rem"><b style="color:var(--accent)">Blue bar:</b> documents whose fact appears only once. The bigger it is, the more the model hallucinates.</p>
+  </section>
+
+  <!-- ============ STEP 2 ============ -->
+  <section class="card">
+    <h2>Step 2 · Can any model beat Equation 2?</h2>
+    <p>Equation 2 applies to <b>every</b> model, not just the calibrated one. Use the slider to build your own model by choosing how often it
+      guesses facts it never saw.</p>
+    <p class="goal"><b>Goal:</b> hallucination rate below 5% <b>and</b> miscalibration below 0.05.</p>
+
+    <label for="u">How often your model guesses facts it never saw <output id="u-out"></output>
+      <span class="hint">Starts at the monofact rate, which is the calibrated model</span>
+      <input id="u" type="range" min="0" max="1" step="0.005" value="0.2">
+    </label>
+
+    <div class="pair" aria-live="polite">
+      <div class="big hal"><div class="k">Hallucination rate</div><div class="v" id="b-hal">–</div></div>
+      <div class="big"><div class="k">Miscalibration (0 = calibrated)</div><div class="v" id="b-mis">–</div></div>
+    </div>
+    <p class="muted" id="mis-explain" style="margin:4px 0 0;font-size:.95rem"></p>
+    <div id="status" class="status no" aria-live="polite"></div>
+    <p class="note" id="hint" hidden><b>Hint:</b> with this training data, no position of this slider reaches the goal. Try changing Step 1.</p>
+
+    <svg id="trade" viewBox="0 0 520 300" role="img" aria-label="Hallucination rate versus miscalibration"></svg>
+    <div class="legend">
+      <span class="dot" style="--c: var(--hal)">your model</span>
+      <span class="ring" style="--c: var(--ink)">calibrated model</span>
+      <span style="--c: var(--hal-t)">impossible: Equation 2 rules it out</span>
+      <span class="outline" style="--c: var(--ok)">goal</span>
+    </div>
+    <button id="reset" type="button">Back to the calibrated model</button>
+
+    <details>
+      <summary>Takeaway (open after you try)</summary>
+      <p>With the default data the goal is impossible. Moving the slider only trades hallucination for miscalibration, so every point
+        you can reach stays on or above Equation 2. The goal becomes reachable only when the monofact rate itself drops below about 5%,
+        for example by making facts more repetitive (try 1.5). More data helps too, but at the default setting even 100,000 documents
+        isn't enough. A calibrated model rarely hallucinates only about facts it has seen many times.</p>
+      <p>The paper draws the same contrast for real text (Sections 1 and 9). One-off facts, like what Alexa Wilkins had for lunch, have a high
+        monofact rate, so a calibrated model must hallucinate them. References to papers and books are repeated across the web, so their
+        monofact rate is low and there is no statistical reason to invent them.</p>
+    </details>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>How this connects to the paper</summary>
+      <p><b>Equation 1</b> is the paper's monofact rate (Eq. 5).</p>
+      <p><b>Equation 2</b> is Corollary 1 (Section 5). The full version, which holds with probability ≥ 1 − δ for any learning algorithm:</p>
+      <div class="eq">g(H) ≥ monofact rate − Mis_b(g, p) − 3e^(−s)/δ − √(6 ln(6/δ)/n)</div>
+      <p>The last two terms are tiny here, because false facts outnumber true ones 1,000 to 1 and the training set is large.</p>
+      <p><b>The calibrated model</b> is the paper's Section 7 model: it puts the monofact rate of its probability on facts it never saw, and the rest on facts it saw.</p>
+      <p><b>Miscalibration</b> for these models is the gap between how often the model expects new facts and how often they really appear (Eq. 2, proof of Lemma 3).
+        The simulated world is the paper's power-law world (Section 4).</p>
+    </details>
+  </section>
+
+  <footer>
+    By James Lauer and Harrison Rubin. Source: Kalai, A. T., &amp; Vempala, S. S. (2024). Calibrated language models must hallucinate.
+    <em>Proceedings of STOC 2024</em>. <a href="https://arxiv.org/abs/2311.14648">arXiv:2311.14648</a>. Runs entirely in your browser.
+  </footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const N_TRUE = 20000, N_FALSE = 20000 * 1000;
+  const $ = (id) => document.getElementById(id);
+  const pct = (x) => (100 * x).toFixed(1) + "%";
+  const int = (x) => Math.round(x).toLocaleString("en-US");
+
+  function rng(seed) {               // seeded random numbers (mulberry32)
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Power-law world (paper Section 4): fact i is mentioned with probability ∝ i^(-k).
+  // Draw n training documents; count how often each fact appears.
+  function simulate(n, k) {
+    const p = new Float64Array(N_TRUE), cdf = new Float64Array(N_TRUE);
+    let s = 0;
+    for (let i = 0; i < N_TRUE; i++) { p[i] = Math.pow(i + 1, -k); s += p[i]; }
+    let c = 0;
+    for (let i = 0; i < N_TRUE; i++) { p[i] /= s; c += p[i]; cdf[i] = c; }
+    cdf[N_TRUE - 1] = 1;
+    const r = rng(7), counts = new Int32Array(N_TRUE);
+    for (let t = 0; t < n; t++) {
+      const u = r(); let lo = 0, hi = N_TRUE - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (cdf[m] < u) lo = m + 1; else hi = m; }
+      counts[lo]++;
+    }
+    let once = 0, seen = 0, unseenMass = 0;
+    const hist = new Array(10).fill(0);
+    for (let i = 0; i < N_TRUE; i++) {
+      const ci = counts[i];
+      if (ci === 0) { unseenMass += p[i]; continue; }
+      seen++; if (ci === 1) once++;
+      hist[Math.min(ci, 10) - 1] += ci;
+    }
+    return { n, mono: once / n, unseenMass, nUnseen: (N_TRUE - seen) + N_FALSE, hist };
+  }
+
+  // Any model that puts probability u on unseen facts (u = monofact rate is the calibrated model).
+  function model(d, u) {
+    return { hal: u * N_FALSE / d.nUnseen, mis: Math.abs(d.unseenMass - u) };
+  }
+
+  // ---------- drawing ----------
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (svg, tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const small = () => window.matchMedia("(max-width: 560px)").matches;
+
+  function drawHist(d) {
+    const svg = $("hist"); svg.innerHTML = "";
+    const W = 520, H = 230, L = small() ? 70 : 52, R = 8, T = small() ? 26 : 10, B = small() ? 58 : 36;
+    const max = Math.max(...d.hist, 1), bw = (W - L - R) / 10;
+    el(svg, "line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css("--line") });
+    [0, 1].forEach((f) => el(svg, "text", { x: L - 6, y: H - B - f * (H - B - T) + 4, "text-anchor": "end" }, int(f * max)));
+    d.hist.forEach((v, j) => {
+      const h = v / max * (H - B - T), x = L + j * bw + 4;
+      el(svg, "rect", { x, y: H - B - h, width: bw - 8, height: h, rx: 2, fill: j === 0 ? css("--accent") : css("--gray") });
+      el(svg, "text", { x: x + (bw - 8) / 2, y: H - B + (small() ? 24 : 15), "text-anchor": "middle" }, j === 9 ? "10+" : String(j + 1));
+    });
+    el(svg, "text", { x: L + (W - L - R) / 2, y: H - 4, "text-anchor": "middle" }, "times the fact appears in training");
+  }
+
+  function drawTrade(d, u, uMax) {
+    const svg = $("trade"); svg.innerHTML = "";
+    const sm = small(), W = 520, H = 300, L = sm ? 84 : 56, R = sm ? 30 : 14, T = sm ? 16 : 12, B = sm ? 58 : 42;
+    const pts = []; for (let j = 0; j <= 200; j++) pts.push(model(d, uMax * j / 200));
+    const nice = (v) => Math.min(1, Math.max(0.2, Math.ceil(v * 1.08 * 10) / 10));
+    const xm = nice(Math.max(...pts.map((q) => q.mis))), ym = nice(Math.max(...pts.map((q) => q.hal)));
+    const sx = (v) => L + Math.min(v, xm) / xm * (W - L - R), sy = (v) => H - B - Math.min(v, ym) / ym * (H - B - T);
+    const step = (m) => (m > 0.6 ? 0.2 : m > 0.3 ? 0.1 : 0.05);
+    for (let v = 0; v <= ym + 1e-9; v += step(ym)) {
+      el(svg, "line", { x1: L, x2: W - R, y1: sy(v), y2: sy(v), stroke: "#EEF0F3" });
+      el(svg, "text", { x: L - 6, y: sy(v) + 4, "text-anchor": "end" }, Math.round(v * 100) + "%");
+    }
+    for (let v = 0; v <= xm + 1e-9; v += step(xm)) el(svg, "text", { x: sx(v), y: H - B + (sm ? 24 : 15), "text-anchor": "middle" }, v.toFixed(2));
+    el(svg, "text", { x: L + (W - L - R) / 2, y: H - 6, "text-anchor": "middle" }, "miscalibration");
+    const yc = T + (H - B - T) / 2, xl = sm ? 16 : 14;
+    el(svg, "text", { x: xl, y: yc, "text-anchor": "middle", transform: `rotate(-90 ${xl} ${yc})` }, "hallucination rate");
+    // impossible region: hallucination < monofact rate − miscalibration
+    const m = d.mono, xe = Math.min(m, xm);
+    el(svg, "path", { d: `M${sx(0)},${sy(m)} L${sx(xe)},${sy(m - xe)} L${sx(xe)},${sy(0)} L${sx(0)},${sy(0)} Z`, fill: css("--hal-t") });
+    el(svg, "line", { x1: sx(0), y1: sy(m), x2: sx(xe), y2: sy(m - xe), stroke: css("--ink"), "stroke-dasharray": "5 4" });
+    el(svg, "rect", { x: sx(0), y: sy(0.05), width: sx(0.05) - sx(0), height: sy(0) - sy(0.05), fill: "none", stroke: css("--ok"), "stroke-width": 2.5 });
+    el(svg, "path", { d: pts.map((q, i) => (i ? "L" : "M") + sx(q.mis).toFixed(1) + "," + sy(q.hal).toFixed(1)).join(" "), fill: "none", stroke: css("--hal"), "stroke-width": 1.5, opacity: 0.5 });
+    const cal = model(d, d.mono), me = model(d, u);
+    el(svg, "circle", { cx: sx(cal.mis), cy: sy(cal.hal), r: 5, fill: "#fff", stroke: css("--ink"), "stroke-width": 2 });
+    el(svg, "circle", { cx: sx(me.mis), cy: sy(me.hal), r: 7, fill: css("--hal"), stroke: "#fff", "stroke-width": 2 });
+  }
+
+  // ---------- state ----------
+  let data = null, uMax = 1, u = 0, tries = 0, reachable = false;
+  function setU(v) { u = Math.max(0, Math.min(uMax, v)); $("u").value = u; $("u-out").textContent = pct(u); }
+
+  function step1() {
+    const n = Math.round(Math.pow(10, +$("n").value)), k = +$("k").value;
+    $("n-out").textContent = int(n); $("k-out").textContent = k.toFixed(2) + " · " + (k < 0.35 ? "evenly spread" : k < 1.25 ? "moderate" : k < 1.75 ? "repetitive" : "very repetitive");
+    data = simulate(n, k);
+    uMax = Math.min(1, Math.ceil((2 * data.unseenMass + 0.1) * 100) / 100);
+    $("u").max = uMax;
+    $("mono").textContent = pct(data.mono);
+    $("hal").textContent = pct(model(data, data.mono).hal);
+    drawHist(data);
+    tries = 0;                     // reset the hint counter for new data
+    reachable = false;
+    for (let j = 0; j <= 400; j++) { const q = model(data, uMax * j / 400); if (q.hal < 0.05 && q.mis < 0.05) { reachable = true; break; } }
+    setU(data.mono);               // Step 2 starts at the calibrated model
+    step2();
+  }
+  function step2() {
+    const r = model(data, u), ok = r.hal < 0.05 && r.mis < 0.05;
+    $("b-hal").textContent = pct(r.hal);
+    $("b-mis").textContent = r.mis.toFixed(3);
+    const s = $("status");
+    s.className = "status " + (ok ? "yes" : "no");
+    s.textContent = ok ? "Goal reached! What about the training data made this possible?"
+                       : (r.hal >= 0.05 ? "Hallucination is still above 5%. Try moving the slider left." : "Hallucination is low, but now the model expects far fewer new facts than really appear, so it is miscalibrated.");
+    $("mis-explain").textContent = `Your model expects ${pct(u)} of text to be facts it never saw. In reality it is ${pct(data.unseenMass)}. The gap is the miscalibration.`;
+    $("hint").hidden = !(tries >= 3 && !reachable);
+    drawTrade(data, u, uMax);
+  }
+
+  let frame = null;
+  const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(step1); };
+  $("n").addEventListener("input", schedule);
+  $("k").addEventListener("input", schedule);
+  $("u").addEventListener("input", () => { setU(+$("u").value); step2(); });
+  $("u").addEventListener("change", () => { tries++; step2(); });
+  $("reset").addEventListener("click", () => { setU(data.mono); step2(); });
+  window.addEventListener("resize", () => { if (data) { drawHist(data); step2(); } });
+  step1();
+
+  window.__lab = { get data() { return data; }, get u() { return u; }, model };  // for automated tests
+})();
+</script>
+</body>
+</html>
